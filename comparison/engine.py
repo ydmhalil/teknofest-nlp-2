@@ -19,15 +19,28 @@ def get_connection():
     return sqlite3.connect(DB_PATH)
 
 
+# LLM'in regex'e ek/yedek olarak sundugu sayisal alanlar: (llm var_mi sutunu,
+# llm deger sutunu, facts_json'daki karsilik gelen 'tip', birim). Regex bu
+# tip'i hic bulamadiysa, LLM'in degeri sentetik bir fact olarak eklenir -
+# boylece best_fact()/CRITERIA degismeden bu degerleri de degerlendirir.
+_LLM_SYNTHETIC_FACTS = [
+    ("kar_payi_sayisal_var_mi", "kar_payi_sayisal_deger", "kar_payi_orani", "%"),
+    ("vade_sayisal_var_mi", "vade_sayisal_ay", "vade_ay", "ay"),
+    ("indirim_sayisal_var_mi", "indirim_sayisal_deger", "indirim_orani", "%"),
+]
+
+
 def load_campaigns(conn, kampanya_turu=None, bank_id=None, hedef_kitle=None):
     """Kural-tabanli 'facts' (structured_campaigns) ile LLM zenginlestirmesini
-    (llm_enrichment: hedef kitle, dolayli kar payi ifadesi, ozet) birlestirerek
-    kampanya listesi dondurur."""
+    (llm_enrichment: hedef kitle, dolayli kar payi ifadesi, ozet, sayisal
+    yedek alanlar) birlestirerek kampanya listesi dondurur."""
     q = (
         "SELECT sc.id, sc.bank_id, sc.url, sc.title, sc.kampanya_turu, "
         "sc.kampanya_baslangic, sc.kampanya_bitis, sc.facts_json, "
         "le.hedef_kitle_json, le.dolayli_kar_payi_var_mi, le.dolayli_kar_payi_ifade, "
-        "le.kampanya_ozeti, le.kar_payi_sayisal_var_mi, le.kar_payi_sayisal_deger "
+        "le.kampanya_ozeti, le.kar_payi_sayisal_var_mi, le.kar_payi_sayisal_deger, "
+        "le.vade_sayisal_var_mi, le.vade_sayisal_ay, "
+        "le.indirim_sayisal_var_mi, le.indirim_sayisal_deger "
         "FROM structured_campaigns sc "
         "LEFT JOIN llm_enrichment le ON le.raw_page_id = sc.raw_page_id"
     )
@@ -41,32 +54,33 @@ def load_campaigns(conn, kampanya_turu=None, bank_id=None, hedef_kitle=None):
     if clauses:
         q += " WHERE " + " AND ".join(clauses)
 
+    cur = conn.cursor()
+    cur.row_factory = sqlite3.Row
+
     campaigns = []
-    for row in conn.execute(q, params).fetchall():
-        hedef_kitle_tags = json.loads(row[8]) if row[8] else []
+    for row in cur.execute(q, params).fetchall():
+        hedef_kitle_tags = json.loads(row["hedef_kitle_json"]) if row["hedef_kitle_json"] else []
         if hedef_kitle and hedef_kitle not in hedef_kitle_tags:
             continue
-        facts = json.loads(row[7])
+        facts = json.loads(row["facts_json"])
 
-        # Regex hicbir kar_payi_orani bulamadiysa, LLM'in metinden dogrudan
-        # cikardigi sayisal degeri (regex'in kacirdigi yazim bicimleri icin
-        # yedek yol) sentetik bir fact olarak ekliyoruz - boylece best_fact()
-        # ve tum karsilastirma mantigi degismeden bunu da degerlendirir.
-        if row[12] and not any(f["tip"] == "kar_payi_orani" for f in facts):
-            facts = facts + [{
-                "tip": "kar_payi_orani", "deger": row[13], "birim": "%",
-                "baglam": "", "kaynak": "llm",
-            }]
+        for var_mi_col, deger_col, tip, birim in _LLM_SYNTHETIC_FACTS:
+            if row[var_mi_col] and not any(f["tip"] == tip for f in facts):
+                facts = facts + [{
+                    "tip": tip, "deger": row[deger_col], "birim": birim,
+                    "baglam": "", "kaynak": "llm",
+                }]
 
         campaigns.append({
-            "id": row[0], "bank_id": row[1], "url": row[2], "title": row[3],
-            "kampanya_turu": row[4], "baslangic": row[5], "bitis": row[6],
+            "id": row["id"], "bank_id": row["bank_id"], "url": row["url"], "title": row["title"],
+            "kampanya_turu": row["kampanya_turu"], "baslangic": row["kampanya_baslangic"],
+            "bitis": row["kampanya_bitis"],
             "facts": facts,
             "masrafsiz": any(f["tip"] == "masrafsiz_iddia" for f in facts),
             "hedef_kitle": hedef_kitle_tags,
-            "dolayli_kar_payi_var_mi": bool(row[9]),
-            "dolayli_kar_payi_ifade": row[10] or "",
-            "kampanya_ozeti": row[11] or "",
+            "dolayli_kar_payi_var_mi": bool(row["dolayli_kar_payi_var_mi"]),
+            "dolayli_kar_payi_ifade": row["dolayli_kar_payi_ifade"] or "",
+            "kampanya_ozeti": row["kampanya_ozeti"] or "",
         })
     return campaigns
 
@@ -123,7 +137,7 @@ def compare_by_type(kampanya_turu: str, conn=None, hedef_kitle=None):
     if result["en_dusuk_kar_payi"] is None:
         dolayli = [c for c in campaigns if c["dolayli_kar_payi_var_mi"]]
         result["dolayli_kar_payi_ipuclari"] = [
-            {"bank_id": c["bank_id"], "title": c["title"], "ifade": c["dolayli_kar_payi_ifade"]}
+            {"bank_id": c["bank_id"], "title": c["title"], "url": c["url"], "ifade": c["dolayli_kar_payi_ifade"]}
             for c in dolayli
         ]
     else:
@@ -158,22 +172,24 @@ def bank_pivot_table(kampanya_turu: str, conn=None):
 
 def _pick_winner(best_a, best_b, pick, bank_a, bank_b):
     """Iki bankanin best_fact sonucundan hangisinin daha iyi oldugunu secer.
-    Donus: (kazanan_banka, kazanan_fact) ya da hicbiri yoksa None."""
+    Donus: (kazanan_banka, kazanan_kampanya, kazanan_fact) ya da hicbiri yoksa None."""
     if best_a is None and best_b is None:
         return None
     if best_a is None:
-        return bank_b, best_b[1]
+        return bank_b, best_b[0], best_b[1]
     if best_b is None:
-        return bank_a, best_a[1]
+        return bank_a, best_a[0], best_a[1]
     val_a, val_b = best_a[1]["deger"], best_b[1]["deger"]
     if pick == "min":
-        return (bank_a, best_a[1]) if val_a <= val_b else (bank_b, best_b[1])
-    return (bank_a, best_a[1]) if val_a >= val_b else (bank_b, best_b[1])
+        return (bank_a, best_a[0], best_a[1]) if val_a <= val_b else (bank_b, best_b[0], best_b[1])
+    return (bank_a, best_a[0], best_a[1]) if val_a >= val_b else (bank_b, best_b[0], best_b[1])
 
 
 def explain_two_bank_comparison(kampanya_turu: str, bank_a: str, bank_b: str, conn=None):
     """Sartnamenin Bolum 5.10 'Senaryo 2' ornegindeki chatbot cevabina benzer
-    dogal dil karsilastirma cikartir: her kriter icin hangi banka daha iyi."""
+    dogal dil karsilastirma cikartir: her kriter icin hangi banka daha iyi.
+    Her satir, iddiayi dogrulamak/kaynaga erismek isteyen kullanicilar icin
+    kampanyanin basligini ve URL'sini de tasir (text/title/url sozlugu)."""
     own = conn is None
     conn = conn or get_connection()
     camp_a = load_campaigns(conn, kampanya_turu=kampanya_turu, bank_id=bank_a)
@@ -186,16 +202,27 @@ def explain_two_bank_comparison(kampanya_turu: str, bank_a: str, bank_b: str, co
         winner = _pick_winner(best_a, best_b, pick, bank_a, bank_b)
         if not winner:
             continue
-        winner_bank, winner_fact = winner
-        lines.append(
-            f"{label} açısından {winner_bank} daha avantajlı çünkü değer "
-            f"{winner_fact['deger']}{winner_fact['birim']}."
-        )
+        winner_bank, winner_campaign, winner_fact = winner
+        lines.append({
+            "text": (
+                f"{label} açısından {winner_bank} daha avantajlı çünkü değer "
+                f"{winner_fact['deger']}{winner_fact['birim']}."
+            ),
+            "title": winner_campaign["title"],
+            "url": winner_campaign["url"],
+        })
 
     masrafsiz_a = any(c["masrafsiz"] for c in camp_a)
     masrafsiz_b = any(c["masrafsiz"] for c in camp_b)
     if masrafsiz_a != masrafsiz_b:
-        lines.append(f"Masraf avantajı açısından {bank_a if masrafsiz_a else bank_b} öne çıkıyor (masrafsız kampanya iddiası var).")
+        winning_bank = bank_a if masrafsiz_a else bank_b
+        winning_camps = camp_a if masrafsiz_a else camp_b
+        ref = next(c for c in winning_camps if c["masrafsiz"])
+        lines.append({
+            "text": f"Masraf avantajı açısından {winning_bank} öne çıkıyor (masrafsız kampanya iddiası var).",
+            "title": ref["title"],
+            "url": ref["url"],
+        })
 
     if own:
         conn.close()

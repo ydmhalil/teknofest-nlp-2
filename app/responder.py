@@ -29,6 +29,13 @@ def _iyelik(isim: str) -> str:
     return f"{isim}'in"
 
 
+def _kaynak(url: str) -> str:
+    """Bir iddianin dogrulanabilmesi/kaynagina erisilebilmesi icin markdown
+    link olarak referans satiri uretir (kullanicinin 'bu is gercekten var mi'
+    diyip dogrudan tiklayip kontrol edebilmesi icin)."""
+    return f"  \n  🔗 [Kaynağı görüntüle]({url})" if url else ""
+
+
 def _single_bank_answer(conn, bank_id: str, kampanya_turu: str | None, kriter: str):
     campaigns = load_campaigns(conn, kampanya_turu=kampanya_turu, bank_id=bank_id)
     if not campaigns:
@@ -43,7 +50,7 @@ def _single_bank_answer(conn, bank_id: str, kampanya_turu: str | None, kriter: s
             return (
                 f"{_iyelik(_label(bank_id))} {kampanya_turu or 'kampanyaları'} arasında en iyi "
                 f"{tr_lower(label)} değeri: **{f['deger']}{f['birim']}** "
-                f"(\"{c['title']}\")."
+                f"(\"{c['title']}\").{_kaynak(c['url'])}"
             )
         if kriter == "kar_payi_orani":
             dolayli = [c for c in campaigns if c["dolayli_kar_payi_var_mi"]]
@@ -51,13 +58,15 @@ def _single_bank_answer(conn, bank_id: str, kampanya_turu: str | None, kriter: s
                 c = dolayli[0]
                 return (
                     f"{_label(bank_id)} için açık bir kâr payı yüzdesi bulunamadı, ama şu ifade var: "
-                    f"\"{c['dolayli_kar_payi_ifade']}\" (\"{c['title']}\")."
+                    f"\"{c['dolayli_kar_payi_ifade']}\" (\"{c['title']}\").{_kaynak(c['url'])}"
                 )
         return f"{_iyelik(_label(bank_id))} {kampanya_turu or 'kampanyalarında'} {tr_lower(label)} bilgisine rastlanmadı."
 
-    ozetler = [c["kampanya_ozeti"] for c in campaigns if c["kampanya_ozeti"]][:3]
-    if ozetler:
-        madde = "\n".join(f"- {o}" for o in ozetler)
+    ozet_kampanyalar = [c for c in campaigns if c["kampanya_ozeti"]][:3]
+    if ozet_kampanyalar:
+        madde = "\n".join(
+            f"- {c['kampanya_ozeti']}{_kaynak(c['url'])}" for c in ozet_kampanyalar
+        )
         return f"{_iyelik(_label(bank_id))} {kampanya_turu or 'öne çıkan'} kampanyalarından bazıları:\n{madde}"
     return f"{_label(bank_id)} için {len(campaigns)} kampanya bulundu ama özet çıkarılamadı."
 
@@ -66,15 +75,18 @@ def _comparison_answer(conn, bank_a: str, bank_b: str, kampanya_turu: str | None
     if not kampanya_turu:
         return "Karşılaştırma yapabilmem için hangi ürün/kampanya türünde (örn. Kart Kampanyası, İhtiyaç Finansmanı) karşılaştırma istediğinizi belirtir misiniz?"
 
-    lines = explain_two_bank_comparison(kampanya_turu, bank_a, bank_b, conn=conn)
-    if not lines:
+    items = explain_two_bank_comparison(kampanya_turu, bank_a, bank_b, conn=conn)
+    if not items:
         return f"{_label(bank_a)} ve {_label(bank_b)} için '{kampanya_turu}' kategorisinde karşılaştırılabilir veri bulunamadı."
 
     # explain_two_bank_comparison ham bank_id ile yazar (orn. "kuveytturk daha
     # avantajli"); goruntulenen ada ceviriyoruz. Turkce iyelik eki (bankaX'in)
     # rastgele isimler icin dogru cekilemeyebildigi icin baslikta bundan
     # kacinan bir ifade kullaniyoruz.
-    lines = [l.replace(bank_a, _label(bank_a)).replace(bank_b, _label(bank_b)) for l in lines]
+    lines = [
+        f"{it['text'].replace(bank_a, _label(bank_a)).replace(bank_b, _label(bank_b))}{_kaynak(it['url'])}"
+        for it in items
+    ]
     header = f"{_label(bank_a)} ve {_label(bank_b)} arasında {kampanya_turu} karşılaştırması:"
     return header + "\n" + "\n".join(f"- {l}" for l in lines)
 
@@ -97,13 +109,14 @@ def _all_bank_answer(conn, kampanya_turu: str | None, kriter: str):
             return (
                 f"'{kampanya_turu}' kategorisinde ({banka_sayisi} banka arasında) en iyi "
                 f"{tr_lower(label)}: **{_label(best['bank_id'])}** — {best['deger']}{best['birim']} "
-                f"(\"{best['title']}\")."
+                f"(\"{best['title']}\").{_kaynak(best['url'])}"
             )
         if kriter == "kar_payi_orani" and result["dolayli_kar_payi_ipuclari"]:
             ipucu = result["dolayli_kar_payi_ipuclari"][0]
             return (
                 f"'{kampanya_turu}' kategorisinde açık bir kâr payı yüzdesi bulunamadı, ama "
                 f"{_label(ipucu['bank_id'])} için şu ifade var: \"{ipucu['ifade']}\" (\"{ipucu['title']}\")."
+                f"{_kaynak(ipucu.get('url', ''))}"
             )
         return f"'{kampanya_turu}' kategorisinde ({banka_sayisi} banka) {tr_lower(label)} bilgisine rastlanmadı."
 
@@ -111,7 +124,10 @@ def _all_bank_answer(conn, kampanya_turu: str | None, kriter: str):
     for key, _tip, _pick, label in CRITERIA:
         best = result[key]
         if best:
-            lines.append(f"En iyi {tr_lower(label)}: {_label(best['bank_id'])} — {best['deger']}{best['birim']} (\"{best['title']}\")")
+            lines.append(
+                f"En iyi {tr_lower(label)}: {_label(best['bank_id'])} — {best['deger']}{best['birim']} "
+                f"(\"{best['title']}\"){_kaynak(best['url'])}"
+            )
     if not lines:
         return f"'{kampanya_turu}' kategorisinde ({banka_sayisi} banka) karşılaştırılabilir sayısal veri bulunamadı."
     header = f"'{kampanya_turu}' kategorisinde {banka_sayisi} banka arasında karşılaştırma:"
