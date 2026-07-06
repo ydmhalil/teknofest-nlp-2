@@ -3,7 +3,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-from .llm_extract import extract_with_llm
+from .llm_extract import extract_vade_indirim_with_llm, extract_with_llm
 from .llm_storage import already_processed, get_connection, save_llm_result
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -39,6 +39,13 @@ def run(bank_filter: str | None = None):
         if result is None:
             failed += 1
             continue
+
+        # Vade/indirim, kar payi/hedef kitle/ozetten AYRI, odakli bir cagriyla
+        # cikarilir (tek cagriya cok gorev eklemek dogrulugu dusuruyordu -
+        # bkz. llm_extract.py). Bu cagri basarisiz olsa bile ana sonuc
+        # (kar payi, hedef kitle, ozet) kaybolmasin diye kayit yine kaydedilir.
+        vade_indirim = extract_vade_indirim_with_llm(text) or {}
+        result.update(vade_indirim)
 
         save_llm_result(conn, raw_page_id, result)
         done += 1
