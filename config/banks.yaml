@@ -1,0 +1,93 @@
+# Kaynak: BDDK resmi kuruluş listesi (https://www.bddk.org.tr/Kurulus/Liste/77)
+# 05.07.2026 tarihinde dogrulanan 10 katilim bankasi.
+# render_mode: static  -> kampanya metni ham HTML icinde dogrudan mevcut (dogrulandi)
+# render_mode: auto    -> once statik denenir, yetersizse Playwright ile JS render denenir
+banks:
+  - id: albaraka
+    name: "Albaraka Türk Katılım Bankası A.Ş."
+    base_url: "https://www.albarakaturk.com.tr"
+    kampanya_listing_paths:
+      - /tr/kampanyalar
+    render_mode: static
+
+  - id: kuveytturk
+    name: "Kuveyt Türk Katılım Bankası A.Ş."
+    base_url: "https://www.kuveytturk.com.tr"
+    kampanya_listing_paths:
+      - /kampanyalar/kendim-icin
+      - /isim-icin
+    render_mode: auto
+
+  - id: turkiyefinans
+    name: "Türkiye Finans Katılım Bankası A.Ş."
+    base_url: "https://www.turkiyefinans.com.tr"
+    kampanya_listing_paths:
+      - /tr-tr/kampanyalar/Sayfalar/default.aspx
+      - /tr-tr/kampanyalar/Sayfalar/finansman-kampanyalari.aspx
+      - /tr-tr/kampanyalar/Sayfalar/kart-kampanyalari.aspx
+      - /tr-tr/kampanyalar/Sayfalar/diger-kampanyalar.aspx
+      - /tr-tr/kampanyalar/Sayfalar/dijital-bankacilik-kampanyalari.aspx
+      - /tr-tr/kampanyalar/Sayfalar/katilim-hesabi-kampanyasi.aspx
+      - /tr-tr/kampanyalar/Sayfalar/birikim-fon-kampanyalari.aspx
+    # /finansman-kampanyalari/ sitenin eski/terk edilmis bir bolumu: bu yoldaki
+    # sayfalar gercek icerik yerine genel (ve Ingilizce) bir varsayilan widget
+    # donduruyor. Kesifte bulunsa bile bu yol elenir.
+    exclude_path_patterns:
+      - /finansman-kampanyalari/
+    render_mode: static
+
+  - id: vakifkatilim
+    name: "Vakıf Katılım Bankası A.Ş."
+    base_url: "https://www.vakifkatilim.com.tr"
+    kampanya_listing_paths:
+      - /tr/kendim-icin/kampanyalar
+    render_mode: static
+
+  - id: ziraatkatilim
+    name: "Ziraat Katılım Bankası A.Ş."
+    base_url: "https://www.ziraatkatilim.com.tr"
+    kampanya_listing_paths:
+      - /bireysel/kampanyalar
+      - /kart-kampanyalari
+    # Kategori sayfalari statik HTML'de sadece "Son Gun" tarihlerini
+    # gosteriyor; gercek kampanya kart/link bilgisi JS ile sonradan
+    # yukleniyor. auto -> discover.py bunu tespit edip Playwright'a duser.
+    render_mode: auto
+
+  - id: emlakkatilim
+    name: "Türkiye Emlak Katılım Bankası A.Ş."
+    base_url: "https://www.emlakbank.com.tr"
+    kampanya_listing_paths:
+      - /tr/bireysel/kampanyalar
+      - /tr/kurumsal/kampanyalar
+    render_mode: auto
+
+  # Asagidaki dijital bankalarin kampanya sayfa yapisi henuz dogrulanmadi.
+  # Ilk calistirmada kesif (sitemap + BFS) ana sayfadan baslayarak otomatik bulacak.
+  - id: adilkatilim
+    name: "Adil Katılım Bankası A.Ş."
+    base_url: "https://www.adilkatilim.com.tr"
+    kampanya_listing_paths:
+      - /
+    render_mode: auto
+
+  - id: dunyakatilim
+    name: "Dünya Katılım Bankası A.Ş."
+    base_url: "https://www.dunyakatilim.com.tr"
+    kampanya_listing_paths:
+      - /
+    render_mode: auto
+
+  - id: hayatfinans
+    name: "Hayat Finans Katılım Bankası A.Ş."
+    base_url: "https://www.hayatfinans.com.tr"
+    kampanya_listing_paths:
+      - /
+    render_mode: auto
+
+  - id: tombank
+    name: "T.O.M. Katılım Bankası A.Ş."
+    base_url: "https://www.tombank.com.tr"
+    kampanya_listing_paths:
+      - /
+    render_mode: auto

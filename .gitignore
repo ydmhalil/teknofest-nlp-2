@@ -1,0 +1,21 @@
+# Banka verisi: gercek kampanya metinleri iceriyor, telif/redistribution
+# riskinden kaçınmak için kod açık kaynak olsa da veri repoya dahil edilmiyor.
+data/*
+!data/.gitkeep
+
+# TEKNOFEST'in kendi telifli belgesi, redistribution icin degil
+2026_TEKNOFEST_TYDA_SARTNAME_Ikinci_Senaryo_TR_1_FJbSZ.pdf
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# IDE / OS / araclar
+.vscode/
+.idea/
+.claude/
+.DS_Store
+Thumbs.db
